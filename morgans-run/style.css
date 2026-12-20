@@ -1316,16 +1316,22 @@ input[type="text"]:focus {
   height: 100%;
   z-index: 3;
   pointer-events: none;
+  transform: translateY(var(--hair-y, 11%)) scale(var(--hair-scale, 0.76));
+  transform-origin: center top;
+}
+
+.avatar-hair-svg.hair-behind {
+  z-index: 1;
 }
 
 .avatar-glasses {
   position: absolute;
   z-index: 4;
-  font-size: calc(var(--av-size) * 0.46);
+  font-size: calc(var(--av-size) * 0.44);
   line-height: 1;
-  top: 43%;
+  top: var(--glasses-y, 49%);
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(var(--glasses-scale, 0.96));
   pointer-events: none;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
 }
@@ -1333,11 +1339,12 @@ input[type="text"]:focus {
 .avatar-hat {
   position: absolute;
   z-index: 5;
-  font-size: calc(var(--av-size) * 0.48);
+  font-size: calc(var(--av-size) * 0.46);
   line-height: 1;
-  top: calc(var(--av-size) * -0.22);
+  top: var(--hat-top, -4%);
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) scale(var(--hat-scale, 1));
+  transform-origin: center top;
   pointer-events: none;
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
 }
