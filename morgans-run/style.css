@@ -750,6 +750,36 @@ input[type="text"]:focus {
   color: #8bf0b3;
 }
 
+.tag-guess-red {
+  background: rgba(217, 56, 58, 0.32);
+  color: #ffb3b4;
+  border: 1px solid rgba(217, 56, 58, 0.55);
+}
+
+.tag-guess-black {
+  background: rgba(25, 30, 36, 0.85);
+  color: #e6ecf2;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.tag-guess-higher {
+  background: rgba(45, 164, 104, 0.3);
+  color: #98f5c4;
+  border: 1px solid rgba(45, 164, 104, 0.55);
+}
+
+.tag-guess-lower {
+  background: rgba(58, 123, 213, 0.32);
+  color: #a8ceff;
+  border: 1px solid rgba(58, 123, 213, 0.55);
+}
+
+.tag-guess-same {
+  background: rgba(229, 185, 76, 0.3);
+  color: #ffe28a;
+  border: 1px solid rgba(229, 185, 76, 0.6);
+}
+
 .tag-ok {
   background: rgba(56, 193, 114, 0.28);
   color: #9bf7c0;

@@ -143,7 +143,6 @@
     copyLinkBtn: document.getElementById("copy-link-btn"),
     modeBadge: document.getElementById("mode-badge"),
     leaveBtn: document.getElementById("leave-room-btn"),
-    deckCount: document.getElementById("deck-count"),
     roundBadge: document.getElementById("round-badge"),
 
     phaseBanner: document.getElementById("phase-banner"),
@@ -204,6 +203,7 @@
           beatBestThisRun: false,
           spectating: inProgress,
           hasGuessed: false,
+          currentGuess: null,
           lastGuess: null,
           lastResult: null,
         };
@@ -229,9 +229,13 @@
       }
     }
 
-    // If a disconnect means all remaining alive players have guessed, resolve now
+    // End the run if every active player disconnected mid-run
     if (gameState.phase === "guess_color" || gameState.phase === "guess_hl") {
-      checkAndResolveTurn();
+      const stillAlive = Object.values(gameState.players).filter((p) => p.alive);
+      if (stillAlive.length === 0) {
+        finishGame("All players left the run.");
+        return;
+      }
     }
 
     broadcastState();
@@ -261,6 +265,7 @@
         beatBestThisRun: false,
         spectating: false,
         hasGuessed: false,
+        currentGuess: null,
         lastGuess: null,
         lastResult: null,
       };
@@ -300,13 +305,11 @@
 
     hostGuesses[playerId] = guess;
     p.hasGuessed = true;
-
-    if (!checkAndResolveTurn()) {
-      broadcastState();
-    }
+    p.currentGuess = guess;
+    broadcastState();
   }
 
-  function checkAndResolveTurn(force = false) {
+  function revealNextCard() {
     if (!isHost()) return false;
     if (gameState.phase !== "guess_color" && gameState.phase !== "guess_hl") return false;
 
@@ -315,9 +318,6 @@
       finishGame("All players left the run.");
       return true;
     }
-
-    const allGuessed = alivePlayers.every((p) => Boolean(hostGuesses[p.id]));
-    if (!allGuessed && !force) return false;
 
     ensureHostDeck();
     const drawnCard = hostDeck.pop();
@@ -349,12 +349,14 @@
         p.lastGuess = null;
         p.lastResult = null;
         p.hasGuessed = false;
+        p.currentGuess = null;
         continue;
       }
 
-      const guess = hostGuesses[p.id] || null;
+      const guess = hostGuesses[p.id] || p.currentGuess || null;
       p.lastGuess = guess;
       p.hasGuessed = false;
+      p.currentGuess = null;
 
       if (guess === correctAnswer) {
         p.streak += 1;
@@ -443,6 +445,7 @@
 
     for (const p of Object.values(gameState.players)) {
       p.hasGuessed = false;
+      p.currentGuess = null;
       p.lastGuess = null;
       p.lastResult = null;
     }
@@ -617,7 +620,6 @@
     const playersArr = Object.values(gameState.players);
     const alivePlayers = playersArr.filter((p) => p.alive);
 
-    el.deckCount.textContent = `${gameState.cardsRemaining} / 52 left`;
     el.roundBadge.textContent =
       gameState.roundNumber > 0 ? `Run #${gameState.roundNumber}` : "Lobby";
 
@@ -643,19 +645,20 @@
       stageHtml = `
         <div class="card-slot">
           ${renderCardFace(null)}
-          <div class="slot-label">52-Card Deck Ready</div>
+          <div class="slot-label">Deck Ready</div>
         </div>
       `;
       if (isHost()) {
         controlsHtml = `<button class="btn btn-gold btn-lg" id="start-run-btn">Start Morgan's Run</button>`;
       } else {
-        controlsHtml = `<p class="muted-note">Waiting for the host to deal the first card…</p>`;
+        controlsHtml = `<p class="muted-note">Waiting for the dealer to start the run…</p>`;
       }
     } else if (gameState.phase === "guess_color") {
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
+      const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
       bannerHtml = `
-        <h2>Card #1 — Red or Black?</h2>
-        <p>Guess the color of the first card drawn. (${guessedCount}/${alivePlayers.length} locked in)</p>
+        <h2>Red or Black?</h2>
+        <p>Guess the color of the first card. (${guessedCount}/${alivePlayers.length} guessed)</p>
       `;
       stageHtml = `
         <div class="card-slot">
@@ -665,21 +668,19 @@
       `;
 
       if (me && me.alive) {
-        const picked = myLocalGuess;
+        const picked = me.currentGuess || myLocalGuess;
         controlsHtml = `
           <div class="guess-buttons">
-            <button class="btn btn-red ${picked === "red" ? "selected" : ""}" data-guess="red" ${
-          me.hasGuessed ? "disabled" : ""
-        }>Red ♥ ♦</button>
-            <button class="btn btn-black ${picked === "black" ? "selected" : ""}" data-guess="black" ${
-          me.hasGuessed ? "disabled" : ""
-        }>Black ♠ ♣</button>
+            <button class="btn btn-red ${picked === "red" ? "selected" : ""}" data-guess="red">Red ♥ ♦</button>
+            <button class="btn btn-black ${picked === "black" ? "selected" : ""}" data-guess="black">Black ♠ ♣</button>
           </div>
           ${
-            me.hasGuessed
-              ? `<p class="locked-note">Locked in: <strong>${formatGuessLabel(
+            picked
+              ? `<p class="locked-note">Your guess: <strong>${formatGuessLabel(
                   picked
-                )}</strong> — waiting for others…</p>`
+                )}</strong> — ${
+                  isHost() ? "flip the card when ready!" : "waiting for the dealer to flip…"
+                }</p>`
               : ""
           }
         `;
@@ -688,14 +689,17 @@
       }
 
       if (isHost()) {
-        hostHtml = `<button class="btn btn-ghost btn-sm" id="force-reveal-btn">Force Reveal Now</button>`;
+        hostHtml = allIn
+          ? `<button class="btn btn-gold btn-lg" id="flip-card-btn">Flip First Card</button>`
+          : `<button class="btn btn-outline" id="flip-card-btn">Flip First Card (${guessedCount}/${alivePlayers.length} guessed)</button>`;
       }
     } else if (gameState.phase === "guess_hl") {
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
+      const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
       const cur = gameState.currentCard;
       bannerHtml = `
-        <h2>Card #${gameState.turnNumber} — Higher, Lower, or Same?</h2>
-        <p>Compare the next card to <strong>${cur.rank}${cur.suit}</strong> (Aces are high). (${guessedCount}/${alivePlayers.length} locked in)</p>
+        <h2>Higher, Lower, or Same?</h2>
+        <p>Compare the next card to <strong>${cur.rank}${cur.suit}</strong> (Aces are high). (${guessedCount}/${alivePlayers.length} guessed)</p>
       `;
       stageHtml = `
         <div class="card-slot">
@@ -710,24 +714,20 @@
       `;
 
       if (me && me.alive) {
-        const picked = myLocalGuess;
+        const picked = me.currentGuess || myLocalGuess;
         controlsHtml = `
           <div class="guess-buttons three-col">
-            <button class="btn btn-higher ${picked === "higher" ? "selected" : ""}" data-guess="higher" ${
-          me.hasGuessed ? "disabled" : ""
-        }>Higher ▲</button>
-            <button class="btn btn-same ${picked === "same" ? "selected" : ""}" data-guess="same" ${
-          me.hasGuessed ? "disabled" : ""
-        }>Same =</button>
-            <button class="btn btn-lower ${picked === "lower" ? "selected" : ""}" data-guess="lower" ${
-          me.hasGuessed ? "disabled" : ""
-        }>Lower ▼</button>
+            <button class="btn btn-higher ${picked === "higher" ? "selected" : ""}" data-guess="higher">Higher ▲</button>
+            <button class="btn btn-same ${picked === "same" ? "selected" : ""}" data-guess="same">Same =</button>
+            <button class="btn btn-lower ${picked === "lower" ? "selected" : ""}" data-guess="lower">Lower ▼</button>
           </div>
           ${
-            me.hasGuessed
-              ? `<p class="locked-note">Locked in: <strong>${formatGuessLabel(
+            picked
+              ? `<p class="locked-note">Your guess: <strong>${formatGuessLabel(
                   picked
-                )}</strong> — waiting for others…</p>`
+                )}</strong> — ${
+                  isHost() ? "flip the card when ready!" : "waiting for the dealer to flip…"
+                }</p>`
               : ""
           }
         `;
@@ -740,7 +740,9 @@
       }
 
       if (isHost()) {
-        hostHtml = `<button class="btn btn-ghost btn-sm" id="force-reveal-btn">Force Reveal Now</button>`;
+        hostHtml = allIn
+          ? `<button class="btn btn-gold btn-lg" id="flip-card-btn">Flip Next Card</button>`
+          : `<button class="btn btn-outline" id="flip-card-btn">Flip Next Card (${guessedCount}/${alivePlayers.length} guessed)</button>`;
       }
     } else if (gameState.phase === "reveal") {
       const info = gameState.revealInfo || {};
@@ -801,8 +803,8 @@
         `
         : "";
       controlsHtml = isHost()
-        ? `<button class="btn btn-gold btn-lg" id="play-again-btn">Play Again (Reshuffle 52 Cards)</button>`
-        : `<p class="muted-note">Waiting for the host to start a new run…</p>`;
+        ? `<button class="btn btn-gold btn-lg" id="play-again-btn">Play Again (Reshuffle Deck)</button>`
+        : `<p class="muted-note">Waiting for the dealer to start a new run…</p>`;
     }
 
     el.phaseBanner.innerHTML = bannerHtml;
@@ -817,8 +819,8 @@
     const playAgainBtn = document.getElementById("play-again-btn");
     if (playAgainBtn) playAgainBtn.addEventListener("click", startNewRun);
 
-    const forceBtn = document.getElementById("force-reveal-btn");
-    if (forceBtn) forceBtn.addEventListener("click", () => checkAndResolveTurn(true));
+    const flipBtn = document.getElementById("flip-card-btn");
+    if (flipBtn) flipBtn.addEventListener("click", revealNextCard);
 
     const skipBtn = document.getElementById("skip-reveal-btn");
     if (skipBtn) skipBtn.addEventListener("click", advanceFromReveal);
@@ -907,9 +909,13 @@
             statusTag = `<span class="tag tag-bad">${formatGuessLabel(p.lastGuess)} ✕</span>`;
           }
         } else if (p.alive) {
-          statusTag = p.hasGuessed
-            ? `<span class="tag tag-locked">Locked in ✓</span>`
-            : `<span class="tag tag-thinking">Choosing…</span>`;
+          if (p.currentGuess) {
+            statusTag = `<span class="tag tag-guess-${p.currentGuess}">${formatGuessLabel(
+              p.currentGuess
+            )}</span>`;
+          } else {
+            statusTag = `<span class="tag tag-thinking">Choosing…</span>`;
+          }
         } else {
           rowClass += " is-out";
           statusTag = `<span class="tag tag-out">Out (${p.streak})</span>`;
@@ -921,7 +927,7 @@
               <div class="player-name-col">
                 <div class="player-top-line">
                   <span class="player-name">${escapeHtml(p.name)}${isMe ? " <em>(you)</em>" : ""}</span>
-                  ${isP_Host ? `<span class="host-chip">HOST</span>` : ""}
+                  ${isP_Host ? `<span class="host-chip">DEALER</span>` : ""}
                 </div>
                 <span class="best-sub">Best streak: <strong>${best}</strong></span>
               </div>
