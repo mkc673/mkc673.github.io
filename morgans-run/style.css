@@ -393,6 +393,125 @@ input[type="text"]:focus {
   font-size: 1.8rem;
   color: var(--gold);
   opacity: 0.85;
+  width: 36px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* --- Face-Up Pile & 3D Flip-to-Pile Animation --- */
+.pile-stack {
+  position: relative;
+  width: 132px;
+  height: 186px;
+}
+
+.pile-stack.has-pile-depth::before,
+.pile-stack.has-pile-depth::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: #ebe8e0;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+
+.pile-stack.has-pile-depth::before {
+  transform: translate(-4px, 4px) rotate(-1.8deg);
+  z-index: 0;
+}
+
+.pile-stack.has-pile-depth::after {
+  transform: translate(-2px, 2px) rotate(1.1deg);
+  z-index: 0;
+}
+
+.pile-stack > .playing-card,
+.pile-under,
+.pile-top {
+  position: relative;
+  z-index: 1;
+}
+
+.pile-under {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.pile-top {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+}
+
+.card-placeholder {
+  width: 132px;
+  height: 186px;
+  border-radius: 12px;
+  border: 2px dashed rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.playing-card.deck-stack {
+  box-shadow:
+    3px 3px 0 #d8d4ca,
+    6px 6px 0 #c5c0b5,
+    0 16px 32px rgba(0, 0, 0, 0.5);
+}
+
+.flip-card-flyer {
+  width: 100%;
+  height: 100%;
+  perspective: 1100px;
+  animation: flyToPile 0.68s cubic-bezier(0.22, 0.85, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.flip-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  animation: flipCard3D 0.68s cubic-bezier(0.25, 0.78, 0.3, 1) forwards;
+  will-change: transform;
+}
+
+.flip-face {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-face-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes flyToPile {
+  0% {
+    transform: translateX(calc(100% + 84px)) translateY(0) scale(1);
+  }
+  42% {
+    transform: translateX(calc(50% + 42px)) translateY(-28px) scale(1.1);
+  }
+  100% {
+    transform: translateX(0) translateY(0) scale(1);
+  }
+}
+
+@keyframes flipCard3D {
+  0% {
+    transform: rotateY(180deg) rotateZ(2deg);
+  }
+  50% {
+    transform: rotateY(82deg) rotateZ(-4deg);
+  }
+  100% {
+    transform: rotateY(0deg) rotateZ(0deg);
+  }
 }
 
 /* --- Playing Cards --- */
@@ -848,7 +967,9 @@ input[type="text"]:focus {
     grid-template-columns: 1fr;
   }
 
-  .playing-card {
+  .playing-card,
+  .pile-stack,
+  .card-placeholder {
     width: 112px;
     height: 158px;
   }

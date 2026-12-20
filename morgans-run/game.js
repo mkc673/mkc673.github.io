@@ -633,6 +633,32 @@
     `;
   }
 
+  function renderFlippingCard(card, extraClass = "") {
+    const colorClass = card.color === "red" ? "card-red" : "card-black";
+    return `
+      <div class="flip-card-flyer">
+        <div class="flip-card-inner">
+          <div class="flip-face flip-face-front playing-card ${colorClass} ${extraClass}">
+            <div class="card-corner top-left">
+              <span class="card-rank">${card.rank}</span>
+              <span class="card-suit">${card.suit}</span>
+            </div>
+            <div class="card-center">${card.suit}</div>
+            <div class="card-corner bottom-right">
+              <span class="card-rank">${card.rank}</span>
+              <span class="card-suit">${card.suit}</span>
+            </div>
+          </div>
+          <div class="flip-face flip-face-back playing-card card-back">
+            <div class="card-back-pattern">
+              <span>MR</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function formatGuessLabel(guess) {
     if (!guess) return "No guess";
     const map = {
@@ -687,8 +713,8 @@
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
       const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
       const cardClasses = isHost()
-        ? `pulse-subtle clickable-card ${allIn ? "ready-to-flip" : ""}`
-        : "pulse-subtle";
+        ? `pulse-subtle clickable-card deck-stack ${allIn ? "ready-to-flip" : ""}`
+        : "pulse-subtle deck-stack";
       const cardAttrs = isHost()
         ? `id="flip-card-btn" role="button" tabindex="0" title="Click to flip card"`
         : "";
@@ -698,9 +724,16 @@
       `;
       stageHtml = `
         <div class="card-slot">
+          <div class="pile-stack">
+            <div class="card-placeholder"></div>
+          </div>
+          <div class="slot-label">Face-Up Pile</div>
+        </div>
+        <div class="vs-arrow">←</div>
+        <div class="card-slot">
           ${renderCardFace(null, cardClasses, cardAttrs)}
           <div class="slot-label ${isHost() ? "dealer-prompt" : ""}">${
-        isHost() ? "Click Card to Flip" : "First Card"
+        isHost() ? "Click Card to Flip" : "Deck"
       }</div>
         </div>
       `;
@@ -729,9 +762,10 @@
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
       const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
       const cur = gameState.currentCard;
+      const hasStack = gameState.cardHistory.length > 1;
       const cardClasses = isHost()
-        ? `pulse-subtle clickable-card ${allIn ? "ready-to-flip" : ""}`
-        : "pulse-subtle";
+        ? `pulse-subtle clickable-card deck-stack ${allIn ? "ready-to-flip" : ""}`
+        : "pulse-subtle deck-stack";
       const cardAttrs = isHost()
         ? `id="flip-card-btn" role="button" tabindex="0" title="Click to flip next card"`
         : "";
@@ -741,10 +775,12 @@
       `;
       stageHtml = `
         <div class="card-slot">
-          ${renderCardFace(cur)}
-          <div class="slot-label">Current Card</div>
+          <div class="pile-stack ${hasStack ? "has-pile-depth" : ""}">
+            ${renderCardFace(cur)}
+          </div>
+          <div class="slot-label">Face-Up Pile</div>
         </div>
-        <div class="vs-arrow">→</div>
+        <div class="vs-arrow">←</div>
         <div class="card-slot">
           ${renderCardFace(null, cardClasses, cardAttrs)}
           <div class="slot-label ${isHost() ? "dealer-prompt" : ""}">${
@@ -784,31 +820,41 @@
       const prev = gameState.previousCard;
       const answerText = formatGuessLabel(info.correctAnswer);
       const isSameJackpot = Array.isArray(info.sameInductees) && info.sameInductees.length > 0;
-      const jackpotClass = isSameJackpot ? `${flipClass} same-jackpot` : flipClass;
+      const jackpotClass = isSameJackpot ? "same-jackpot" : "";
+      const hasStack = gameState.cardHistory.length > 1;
 
       bannerHtml = `
         <h2>${cur.rank}${cur.suit} — ${answerText}!</h2>
         <p>${info.survivedCount} survived · ${info.eliminatedCount} eliminated</p>
       `;
 
-      stageHtml = prev
-        ? `
-          <div class="card-slot ${isSameJackpot ? "" : "dim"}">
-            ${renderCardFace(prev, isSameJackpot ? "same-jackpot" : "")}
-            <div class="slot-label">Previous</div>
+      const underCardHtml = prev
+        ? `<div class="pile-under">${renderCardFace(prev)}</div>`
+        : `<div class="card-placeholder"></div>`;
+
+      const topCardHtml = isNewCard
+        ? renderFlippingCard(cur, jackpotClass)
+        : renderCardFace(cur, jackpotClass);
+
+      const deckHtml =
+        gameState.cardsRemaining > 0
+          ? renderCardFace(null, "deck-stack")
+          : `<div class="card-placeholder"></div>`;
+
+      stageHtml = `
+        <div class="card-slot">
+          <div class="pile-stack ${hasStack ? "has-pile-depth" : ""}">
+            ${underCardHtml}
+            <div class="pile-top">${topCardHtml}</div>
           </div>
-          <div class="vs-arrow">${isSameJackpot ? "=" : "→"}</div>
-          <div class="card-slot">
-            ${renderCardFace(cur, jackpotClass)}
-            <div class="slot-label">Drawn</div>
-          </div>
-        `
-        : `
-          <div class="card-slot">
-            ${renderCardFace(cur, flipClass)}
-            <div class="slot-label">Drawn</div>
-          </div>
-        `;
+          <div class="slot-label">Face-Up Pile</div>
+        </div>
+        <div class="vs-arrow">${isSameJackpot ? "=" : "←"}</div>
+        <div class="card-slot">
+          ${deckHtml}
+          <div class="slot-label">Deck</div>
+        </div>
+      `;
 
       controlsHtml = `<p class="muted-note">${
         info.nextPhase === "gameover" ? "Wrapping up the run…" : "Next guess coming up…"
