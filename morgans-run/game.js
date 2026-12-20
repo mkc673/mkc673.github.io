@@ -341,13 +341,43 @@
     }
 
     ensureHostDeck();
-    const drawnCard = hostDeck.pop();
+    const prevCard = gameState.currentCard;
+
+    // Easter egg: if an alive player named "same" (case-insensitive) guesses "same",
+    // force a matching-rank card to be drawn.
+    const sameCheatActive =
+      gameState.phase === "guess_hl" &&
+      prevCard &&
+      alivePlayers.some(
+        (p) => nameKey(p.name) === "same" && (hostGuesses[p.id] || p.currentGuess) === "same"
+      );
+
+    let drawnCard = null;
+    if (sameCheatActive) {
+      const matchIdx = hostDeck.findIndex((c) => c.value === prevCard.value);
+      if (matchIdx !== -1) {
+        drawnCard = hostDeck.splice(matchIdx, 1)[0];
+      } else if (hostDeck.length > 0) {
+        hostDeck.pop();
+        const altSuit = SUITS.find((s) => s.symbol !== prevCard.suit) || SUITS[0];
+        drawnCard = {
+          id: `${prevCard.rank}${altSuit.symbol}_${gameState.turnNumber}`,
+          rank: prevCard.rank,
+          value: prevCard.value,
+          suit: altSuit.symbol,
+          suitName: altSuit.name,
+          color: altSuit.color,
+        };
+      }
+    } else {
+      drawnCard = hostDeck.pop();
+    }
+
     if (!drawnCard) {
       finishGame("The 52-card deck ran out!");
       return true;
     }
 
-    const prevCard = gameState.currentCard;
     let correctAnswer = "";
 
     if (gameState.phase === "guess_color") {
