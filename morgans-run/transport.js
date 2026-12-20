@@ -33,6 +33,7 @@
             id: p.id,
             name: p.name,
             joinedAt: p.joinedAt,
+            avatar: p.avatar || null,
           });
         }
       }
@@ -53,6 +54,7 @@
           id: player.id,
           name: player.name,
           joinedAt: player.joinedAt,
+          avatar: player.avatar || null,
         });
         onStatus("connected", "Online (Supabase)");
       } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -88,10 +90,11 @@
     peers.set(player.id, { ...player, lastSeen: Date.now() });
 
     function notifyPresence() {
-      const list = Array.from(peers.values()).map(({ id, name, joinedAt }) => ({
+      const list = Array.from(peers.values()).map(({ id, name, joinedAt, avatar }) => ({
         id,
         name,
         joinedAt,
+        avatar: avatar || null,
       }));
       onPresence(sortPeers(list));
     }
@@ -99,7 +102,12 @@
     function sendPresence(type) {
       bc.postMessage({
         _sys: type,
-        peer: { id: player.id, name: player.name, joinedAt: player.joinedAt },
+        peer: {
+          id: player.id,
+          name: player.name,
+          joinedAt: player.joinedAt,
+          avatar: player.avatar || null,
+        },
       });
     }
 

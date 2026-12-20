@@ -80,8 +80,10 @@
   }
 
   // --- Client & Host State ---
+  const AV = window.MORGANS_AVATAR;
   const myId = getOrCreatePlayerId();
   let myName = "";
+  let myAvatar = AV.loadOrCreateAvatar();
   let myJoinedAt = Date.now();
   let roomCode = "";
   let transport = null;
@@ -138,13 +140,18 @@
     createBtn: document.getElementById("create-room-btn"),
     joinBtn: document.getElementById("join-room-btn"),
     entryError: document.getElementById("entry-error"),
+    entryAvatarPreview: document.getElementById("entry-avatar-preview"),
+    entryCustomizeBtn: document.getElementById("entry-customize-avatar-btn"),
+    entryRandomBtn: document.getElementById("entry-random-avatar-btn"),
 
     roomBadge: document.getElementById("room-code-display"),
     copyLinkBtn: document.getElementById("copy-link-btn"),
+    gameCustomizeBtn: document.getElementById("game-customize-avatar-btn"),
     modeBadge: document.getElementById("mode-badge"),
     leaveBtn: document.getElementById("leave-room-btn"),
     roundBadge: document.getElementById("round-badge"),
 
+    tableSeats: document.getElementById("table-seats"),
     phaseBanner: document.getElementById("phase-banner"),
     cardStage: document.getElementById("card-stage"),
     controlsArea: document.getElementById("controls-area"),
@@ -158,6 +165,13 @@
     gameoverContent: document.getElementById("gameover-content"),
     celebrationCanvas: document.getElementById("celebration-canvas"),
     sameAnnouncement: document.getElementById("same-announcement"),
+
+    avatarModal: document.getElementById("avatar-modal"),
+    modalAvatarPreview: document.getElementById("modal-avatar-preview"),
+    modalRandomBtn: document.getElementById("modal-random-avatar-btn"),
+    avatarControls: document.getElementById("avatar-controls"),
+    avatarModalClose: document.getElementById("avatar-modal-close"),
+    avatarModalDone: document.getElementById("avatar-modal-done"),
   };
 
   // --- Host Game Engine ---
@@ -196,6 +210,8 @@
         gameState.players[peer.id] = {
           id: peer.id,
           name: peer.name,
+          avatar: AV.normalizeAvatar(peer.avatar),
+          joinedAt: peer.joinedAt || Date.now(),
           alive: !inProgress,
           streak: 0,
           bestStreak: knownBest,
@@ -208,6 +224,9 @@
         };
       } else {
         gameState.players[peer.id].name = peer.name;
+        if (!gameState.players[peer.id].avatar && peer.avatar) {
+          gameState.players[peer.id].avatar = AV.normalizeAvatar(peer.avatar);
+        }
         gameState.players[peer.id].bestStreak = Math.max(
           gameState.players[peer.id].bestStreak || 0,
           knownBest
@@ -255,9 +274,12 @@
     for (const peer of peers) {
       const key = nameKey(peer.name);
       const knownBest = preservedBest[key] || 0;
+      const existing = gameState.players && gameState.players[peer.id];
       nextPlayers[peer.id] = {
         id: peer.id,
         name: peer.name,
+        avatar: (existing && existing.avatar) || AV.normalizeAvatar(peer.avatar),
+        joinedAt: (existing && existing.joinedAt) || peer.joinedAt || Date.now(),
         alive: true,
         streak: 0,
         bestStreak: knownBest,
@@ -487,6 +509,15 @@
 
     if (event === "guess" && data && isHost()) {
       handlePlayerGuess(data.playerId, data.guess);
+      return;
+    }
+
+    if (event === "update_avatar" && data && isHost()) {
+      const p = gameState.players[data.playerId];
+      if (p) {
+        p.avatar = AV.normalizeAvatar(data.avatar);
+        broadcastState();
+      }
     }
   }
 
@@ -553,7 +584,7 @@
 
     transport = window.createRoomTransport({
       roomCode,
-      player: { id: myId, name: myName, joinedAt: myJoinedAt },
+      player: { id: myId, name: myName, joinedAt: myJoinedAt, avatar: myAvatar },
       onBroadcast,
       onPresence,
       onStatus,
@@ -888,7 +919,106 @@
       el.gameoverPanel.classList.add("hidden");
     }
 
-    // --- Players Roster ---
+    // Helper for player status badge shared between sidebar and oval table seats
+    function getPlayerStatus(p) {
+      let statusTag = "";
+      let isOut = false;
+
+      if (gameState.phase === "lobby") {
+        statusTag = `<span class="tag tag-ready">Ready</span>`;
+      } else if (p.spectating) {
+        isOut = true;
+        statusTag = `<span class="tag tag-out">Spectating</span>`;
+      } else if (gameState.phase === "reveal" && p.lastResult) {
+        if (p.lastResult === "survived") {
+          statusTag = `<span class="tag tag-ok">${formatGuessLabel(p.lastGuess)} ✓</span>`;
+        } else {
+          isOut = true;
+          statusTag = `<span class="tag tag-bad">${formatGuessLabel(p.lastGuess)} ✕</span>`;
+        }
+      } else if (p.alive) {
+        if (p.currentGuess) {
+          statusTag = `<span class="tag tag-guess-${p.currentGuess}">${formatGuessLabel(
+            p.currentGuess
+          )}</span>`;
+        } else {
+          statusTag = `<span class="tag tag-thinking">Choosing…</span>`;
+        }
+      } else {
+        isOut = true;
+        statusTag = `<span class="tag tag-out">Out (${p.streak})</span>`;
+      }
+
+      return { statusTag, isOut };
+    }
+
+    // --- Oval Table Seats (Large Screens) ---
+    if (el.tableSeats) {
+      // Stable seat order (by join time, then id) rotated so current player sits at bottom center
+      const seatOrder = playersArr.slice().sort((a, b) => {
+        const ta = a.joinedAt || 0;
+        const tb = b.joinedAt || 0;
+        if (ta !== tb) return ta - tb;
+        return a.id.localeCompare(b.id);
+      });
+      const myIdx = seatOrder.findIndex((p) => p.id === myId);
+      const rotated =
+        myIdx > 0
+          ? seatOrder.slice(myIdx).concat(seatOrder.slice(0, myIdx))
+          : seatOrder;
+
+      const count = rotated.length;
+      const rx = count <= 4 ? 46 : 47;
+      const ry = count <= 4 ? 44 : 45;
+
+      el.tableSeats.innerHTML = rotated
+        .map((p, i) => {
+          const isMe = p.id === myId;
+          const isP_Host = p.id === hostId;
+          const best = Math.max(
+            p.bestStreak || 0,
+            (gameState.bestStreaks && gameState.bestStreaks[nameKey(p.name)]) || 0
+          );
+          const { statusTag, isOut } = getPlayerStatus(p);
+
+          const angle = Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, count);
+          const leftPct = 50 + rx * Math.cos(angle);
+          const topPct = 50 + ry * Math.sin(angle);
+          const isTopHalf = Math.sin(angle) < -0.25;
+
+          const seatClasses = [
+            "table-seat",
+            isMe ? "seat-me" : "",
+            isP_Host ? "seat-dealer" : "",
+            isOut ? "seat-out" : "",
+            isTopHalf ? "seat-top" : "seat-bottom",
+          ]
+            .filter(Boolean)
+            .join(" ");
+
+          return `
+            <div class="${seatClasses}" style="left: ${leftPct.toFixed(2)}%; top: ${topPct.toFixed(2)}%;">
+              <div class="seat-bubble">${statusTag}</div>
+              <div class="seat-avatar-wrap">
+                ${AV.renderAvatarHtml(p.avatar, "avatar-md")}
+                ${
+                  gameState.phase !== "lobby" && p.alive
+                    ? `<span class="seat-streak" title="Current streak">🔥${p.streak}</span>`
+                    : ""
+                }
+                ${isP_Host ? `<span class="seat-dealer-chip">DEALER</span>` : ""}
+              </div>
+              <div class="seat-plate">
+                <div class="seat-name">${escapeHtml(p.name)}${isMe ? " <em>(you)</em>" : ""}</div>
+                <div class="seat-best">Best ${best}</div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    // --- Players Roster (Compact / Mobile Sidebar) ---
     const sortedPlayers = playersArr.slice().sort((a, b) => {
       if (a.alive !== b.alive) return a.alive ? -1 : 1;
       if (b.streak !== a.streak) return b.streak - a.streak;
@@ -904,37 +1034,13 @@
           p.bestStreak || 0,
           (gameState.bestStreaks && gameState.bestStreaks[nameKey(p.name)]) || 0
         );
-        let statusTag = "";
-        let rowClass = "player-row";
-
-        if (gameState.phase === "lobby") {
-          statusTag = `<span class="tag tag-ready">Ready</span>`;
-        } else if (p.spectating) {
-          rowClass += " is-out";
-          statusTag = `<span class="tag tag-out">Spectating</span>`;
-        } else if (gameState.phase === "reveal" && p.lastResult) {
-          if (p.lastResult === "survived") {
-            statusTag = `<span class="tag tag-ok">${formatGuessLabel(p.lastGuess)} ✓</span>`;
-          } else {
-            rowClass += " is-out";
-            statusTag = `<span class="tag tag-bad">${formatGuessLabel(p.lastGuess)} ✕</span>`;
-          }
-        } else if (p.alive) {
-          if (p.currentGuess) {
-            statusTag = `<span class="tag tag-guess-${p.currentGuess}">${formatGuessLabel(
-              p.currentGuess
-            )}</span>`;
-          } else {
-            statusTag = `<span class="tag tag-thinking">Choosing…</span>`;
-          }
-        } else {
-          rowClass += " is-out";
-          statusTag = `<span class="tag tag-out">Out (${p.streak})</span>`;
-        }
+        const { statusTag, isOut } = getPlayerStatus(p);
+        const rowClass = isOut ? "player-row is-out" : "player-row";
 
         return `
           <div class="${rowClass}">
             <div class="player-info">
+              ${AV.renderAvatarHtml(p.avatar, "avatar-sm")}
               <div class="player-name-col">
                 <div class="player-top-line">
                   <span class="player-name">${escapeHtml(p.name)}${isMe ? " <em>(you)</em>" : ""}</span>
@@ -1154,8 +1260,118 @@
     }
   }
 
+  // --- Avatar Customizer ---
+  function renderEntryAvatar() {
+    if (el.entryAvatarPreview) {
+      el.entryAvatarPreview.innerHTML = AV.renderAvatarHtml(myAvatar, "avatar-lg");
+    }
+  }
+
+  function applyMyAvatar(nextAvatar) {
+    myAvatar = AV.normalizeAvatar(nextAvatar);
+    AV.saveAvatar(myAvatar);
+    renderEntryAvatar();
+    if (el.avatarModal && !el.avatarModal.classList.contains("hidden")) {
+      renderAvatarModal();
+    }
+    if (transport) {
+      if (gameState.players[myId]) {
+        gameState.players[myId].avatar = myAvatar;
+      }
+      transport.send("update_avatar", { playerId: myId, avatar: myAvatar });
+      render();
+    }
+  }
+
+  function renderAvatarModal() {
+    if (!el.modalAvatarPreview || !el.avatarControls) return;
+    el.modalAvatarPreview.innerHTML = AV.renderAvatarHtml(myAvatar, "avatar-xl");
+
+    const faceButtons = AV.FACES.map(
+      (f) =>
+        `<button type="button" class="av-opt ${myAvatar.face === f ? "active" : ""}" data-av-key="face" data-av-val="${f}">${f}</button>`
+    ).join("");
+
+    const hatButtons = AV.HATS.map(
+      (h) =>
+        `<button type="button" class="av-opt ${myAvatar.hat === h.id ? "active" : ""}" data-av-key="hat" data-av-val="${h.id}" title="${h.label}">${
+          h.id || "∅"
+        }</button>`
+    ).join("");
+
+    const glassesButtons = AV.GLASSES.map(
+      (g) =>
+        `<button type="button" class="av-opt ${myAvatar.glasses === g.id ? "active" : ""}" data-av-key="glasses" data-av-val="${g.id}" title="${g.label}">${
+          g.id || "∅"
+        }</button>`
+    ).join("");
+
+    const hairButtons = AV.HAIR_STYLES.map(
+      (h) =>
+        `<button type="button" class="av-opt av-opt-text ${myAvatar.hair === h.id ? "active" : ""}" data-av-key="hair" data-av-val="${h.id}">${h.label}</button>`
+    ).join("");
+
+    const hairColorButtons = AV.HAIR_COLORS.map(
+      (c) =>
+        `<button type="button" class="av-swatch ${myAvatar.hairColor === c.id ? "active" : ""}" data-av-key="hairColor" data-av-val="${c.id}" style="background:${c.id}" title="${c.label}"></button>`
+    ).join("");
+
+    const bgButtons = AV.BG_COLORS.map(
+      (c) =>
+        `<button type="button" class="av-swatch ${myAvatar.bg === c ? "active" : ""}" data-av-key="bg" data-av-val="${c}" style="background:${c}"></button>`
+    ).join("");
+
+    el.avatarControls.innerHTML = `
+      <div class="av-group">
+        <div class="av-label">Face</div>
+        <div class="av-grid">${faceButtons}</div>
+      </div>
+      <div class="av-group">
+        <div class="av-label">Hat</div>
+        <div class="av-grid">${hatButtons}</div>
+      </div>
+      <div class="av-group">
+        <div class="av-label">Glasses</div>
+        <div class="av-grid">${glassesButtons}</div>
+      </div>
+      <div class="av-group">
+        <div class="av-label">Hair Style</div>
+        <div class="av-grid">${hairButtons}</div>
+      </div>
+      <div class="av-group">
+        <div class="av-label">Hair Color</div>
+        <div class="av-swatches">${hairColorButtons}</div>
+      </div>
+      <div class="av-group">
+        <div class="av-label">Badge Color</div>
+        <div class="av-swatches">${bgButtons}</div>
+      </div>
+    `;
+
+    el.avatarControls.querySelectorAll("[data-av-key]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.avKey;
+        const val = btn.dataset.avVal;
+        applyMyAvatar({ ...myAvatar, [key]: val });
+      });
+    });
+  }
+
+  function openAvatarModal() {
+    if (!el.avatarModal) return;
+    el.avatarModal.classList.remove("hidden");
+    renderAvatarModal();
+  }
+
+  function closeAvatarModal() {
+    if (!el.avatarModal) return;
+    el.avatarModal.classList.add("hidden");
+  }
+
   // --- Entry Screen & Topbar Events ---
   function init() {
+    renderEntryAvatar();
+
     const savedName = localStorage.getItem("morgans_run_name");
     if (savedName) el.nameInput.value = savedName;
 
@@ -1163,6 +1379,30 @@
     const urlRoom = params.get("room");
     if (urlRoom) {
       el.roomInput.value = urlRoom.toUpperCase();
+    }
+
+    if (el.entryCustomizeBtn) {
+      el.entryCustomizeBtn.addEventListener("click", openAvatarModal);
+    }
+    if (el.entryRandomBtn) {
+      el.entryRandomBtn.addEventListener("click", () => applyMyAvatar(AV.randomAvatar()));
+    }
+    if (el.gameCustomizeBtn) {
+      el.gameCustomizeBtn.addEventListener("click", openAvatarModal);
+    }
+    if (el.modalRandomBtn) {
+      el.modalRandomBtn.addEventListener("click", () => applyMyAvatar(AV.randomAvatar()));
+    }
+    if (el.avatarModalClose) {
+      el.avatarModalClose.addEventListener("click", closeAvatarModal);
+    }
+    if (el.avatarModalDone) {
+      el.avatarModalDone.addEventListener("click", closeAvatarModal);
+    }
+    if (el.avatarModal) {
+      el.avatarModal.addEventListener("click", (e) => {
+        if (e.target === el.avatarModal) closeAvatarModal();
+      });
     }
 
     el.createBtn.addEventListener("click", () => {
