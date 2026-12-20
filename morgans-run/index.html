@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Morgan's Run — Multiplayer Card Game</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <!-- Entry / Join Screen -->
+  <main id="entry-screen" class="entry-screen">
+    <div class="entry-card">
+      <div class="brand-suits">♠ ♥ ♦ ♣</div>
+      <h1>Morgan's Run</h1>
+      <p class="subtitle">
+        Pick <strong>Red or Black</strong> for the first card, then survive
+        <strong>Higher, Lower, or Same</strong> (Aces high) until everyone is knocked out.
+      </p>
+
+      <div class="form-group">
+        <label for="player-name">Your Name</label>
+        <input id="player-name" type="text" placeholder="e.g. Morgan" maxlength="20" autocomplete="off" />
+      </div>
+
+      <div class="entry-actions">
+        <button id="create-room-btn" class="btn btn-gold btn-lg">Create New Room</button>
+      </div>
+
+      <div class="divider"><span>or join a friend's room</span></div>
+
+      <div class="join-row">
+        <input id="room-code" type="text" placeholder="ROOM CODE" maxlength="8" autocomplete="off" />
+        <button id="join-room-btn" class="btn btn-outline">Join Room</button>
+      </div>
+
+      <p id="entry-error" class="error-text" role="alert"></p>
+    </div>
+  </main>
+
+  <!-- Main Game Table -->
+  <div id="game-screen" class="game-screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="game-title">Morgan's Run</span>
+        <span id="round-badge" class="pill">Lobby</span>
+        <span id="deck-count" class="pill">52 / 52 left</span>
+      </div>
+      <div class="topbar-right">
+        <span class="room-tag">Room <strong id="room-code-display">----</strong></span>
+        <button id="copy-link-btn" class="btn btn-ghost btn-sm">Copy Invite Link</button>
+        <span id="mode-badge" class="pill">Connecting…</span>
+        <button id="leave-room-btn" class="btn btn-ghost btn-sm">Leave</button>
+      </div>
+    </header>
+
+    <div class="table-layout">
+      <!-- Center Felt Table -->
+      <section class="felt-table">
+        <div id="phase-banner" class="phase-banner"></div>
+
+        <div id="card-stage" class="card-stage"></div>
+
+        <div id="controls-area" class="controls-area"></div>
+
+        <div id="host-bar" class="host-bar"></div>
+
+        <div id="gameover-panel" class="gameover-panel hidden">
+          <div id="gameover-content"></div>
+        </div>
+
+        <div class="history-section">
+          <div class="section-label">Cards Drawn This Run</div>
+          <div id="history-strip" class="history-strip"></div>
+        </div>
+      </section>
+
+      <!-- Sidebar Roster -->
+      <aside class="sidebar">
+        <div class="sidebar-header">
+          <h3>Players</h3>
+          <span id="player-count" class="pill">0/0 in</span>
+        </div>
+        <div id="players-list" class="players-list"></div>
+
+        <div class="rules-box">
+          <h4>Quick Rules</h4>
+          <ul>
+            <li>52-card shuffled deck. <strong>Aces are high</strong> (2 &lt; … &lt; K &lt; A).</li>
+            <li><strong>Card 1:</strong> Guess <strong>Red</strong> or <strong>Black</strong>.</li>
+            <li><strong>Card 2+:</strong> Guess <strong>Higher</strong>, <strong>Lower</strong>, or <strong>Same</strong>.</li>
+            <li>One wrong guess and you're out! Longest streak wins the run.</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="transport.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
