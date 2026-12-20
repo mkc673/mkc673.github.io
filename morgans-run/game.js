@@ -152,7 +152,6 @@
     playersList: document.getElementById("players-list"),
     playerCount: document.getElementById("player-count"),
     hofBox: document.getElementById("hof-box"),
-    hofCount: document.getElementById("hof-count"),
     hofList: document.getElementById("hof-list"),
     historyStrip: document.getElementById("history-strip"),
     gameoverPanel: document.getElementById("gameover-panel"),
@@ -577,10 +576,10 @@
   }
 
   // --- Rendering ---
-  function renderCardFace(card, extraClass = "") {
+  function renderCardFace(card, extraClass = "", attrs = "") {
     if (!card) {
       return `
-        <div class="playing-card card-back ${extraClass}">
+        <div class="playing-card card-back ${extraClass}" ${attrs}>
           <div class="card-back-pattern">
             <span>MR</span>
           </div>
@@ -589,7 +588,7 @@
     }
     const colorClass = card.color === "red" ? "card-red" : "card-black";
     return `
-      <div class="playing-card ${colorClass} ${extraClass}">
+      <div class="playing-card ${colorClass} ${extraClass}" ${attrs}>
         <div class="card-corner top-left">
           <span class="card-rank">${card.rank}</span>
           <span class="card-suit">${card.suit}</span>
@@ -656,14 +655,22 @@
     } else if (gameState.phase === "guess_color") {
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
       const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
+      const cardClasses = isHost()
+        ? `pulse-subtle clickable-card ${allIn ? "ready-to-flip" : ""}`
+        : "pulse-subtle";
+      const cardAttrs = isHost()
+        ? `id="flip-card-btn" role="button" tabindex="0" title="Click to flip card"`
+        : "";
       bannerHtml = `
         <h2>Red or Black?</h2>
         <p>Guess the color of the first card. (${guessedCount}/${alivePlayers.length} guessed)</p>
       `;
       stageHtml = `
         <div class="card-slot">
-          ${renderCardFace(null, "pulse-subtle")}
-          <div class="slot-label">First Card</div>
+          ${renderCardFace(null, cardClasses, cardAttrs)}
+          <div class="slot-label ${isHost() ? "dealer-prompt" : ""}">${
+        isHost() ? "Click Card to Flip" : "First Card"
+      }</div>
         </div>
       `;
 
@@ -679,7 +686,7 @@
               ? `<p class="locked-note">Your guess: <strong>${formatGuessLabel(
                   picked
                 )}</strong> — ${
-                  isHost() ? "flip the card when ready!" : "waiting for the dealer to flip…"
+                  isHost() ? "click the card to flip!" : "waiting for the dealer to flip…"
                 }</p>`
               : ""
           }
@@ -687,16 +694,16 @@
       } else {
         controlsHtml = `<p class="spectator-note">You are spectating this run. You'll be dealt into the next run!</p>`;
       }
-
-      if (isHost()) {
-        hostHtml = allIn
-          ? `<button class="btn btn-gold btn-lg" id="flip-card-btn">Flip First Card</button>`
-          : `<button class="btn btn-outline" id="flip-card-btn">Flip First Card (${guessedCount}/${alivePlayers.length} guessed)</button>`;
-      }
     } else if (gameState.phase === "guess_hl") {
       const guessedCount = alivePlayers.filter((p) => p.hasGuessed).length;
       const allIn = alivePlayers.length > 0 && guessedCount === alivePlayers.length;
       const cur = gameState.currentCard;
+      const cardClasses = isHost()
+        ? `pulse-subtle clickable-card ${allIn ? "ready-to-flip" : ""}`
+        : "pulse-subtle";
+      const cardAttrs = isHost()
+        ? `id="flip-card-btn" role="button" tabindex="0" title="Click to flip next card"`
+        : "";
       bannerHtml = `
         <h2>Higher, Lower, or Same?</h2>
         <p>Compare the next card to <strong>${cur.rank}${cur.suit}</strong> (Aces are high). (${guessedCount}/${alivePlayers.length} guessed)</p>
@@ -708,8 +715,10 @@
         </div>
         <div class="vs-arrow">→</div>
         <div class="card-slot">
-          ${renderCardFace(null, "pulse-subtle")}
-          <div class="slot-label">Next Card</div>
+          ${renderCardFace(null, cardClasses, cardAttrs)}
+          <div class="slot-label ${isHost() ? "dealer-prompt" : ""}">${
+        isHost() ? "Click Card to Flip" : "Next Card"
+      }</div>
         </div>
       `;
 
@@ -726,7 +735,7 @@
               ? `<p class="locked-note">Your guess: <strong>${formatGuessLabel(
                   picked
                 )}</strong> — ${
-                  isHost() ? "flip the card when ready!" : "waiting for the dealer to flip…"
+                  isHost() ? "click the card to flip!" : "waiting for the dealer to flip…"
                 }</p>`
               : ""
           }
@@ -737,12 +746,6 @@
             ? "You joined mid-run — you'll play next round!"
             : "You've been eliminated! Watching the remaining runners…"
         }</p>`;
-      }
-
-      if (isHost()) {
-        hostHtml = allIn
-          ? `<button class="btn btn-gold btn-lg" id="flip-card-btn">Flip Next Card</button>`
-          : `<button class="btn btn-outline" id="flip-card-btn">Flip Next Card (${guessedCount}/${alivePlayers.length} guessed)</button>`;
       }
     } else if (gameState.phase === "reveal") {
       const info = gameState.revealInfo || {};
@@ -820,7 +823,15 @@
     if (playAgainBtn) playAgainBtn.addEventListener("click", startNewRun);
 
     const flipBtn = document.getElementById("flip-card-btn");
-    if (flipBtn) flipBtn.addEventListener("click", revealNextCard);
+    if (flipBtn) {
+      flipBtn.addEventListener("click", revealNextCard);
+      flipBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          revealNextCard();
+        }
+      });
+    }
 
     const skipBtn = document.getElementById("skip-reveal-btn");
     if (skipBtn) skipBtn.addEventListener("click", advanceFromReveal);
@@ -947,10 +958,9 @@
 
     // --- The Same Hall of Fame ---
     const hof = Array.isArray(gameState.sameHallOfFame) ? gameState.sameHallOfFame : [];
-    el.hofCount.textContent = String(hof.length);
     el.hofBox.classList.toggle("has-inductees", hof.length > 0);
     if (hof.length === 0) {
-      el.hofList.innerHTML = `<p class="muted-note">Nail a "Same" guess to enter immortality.</p>`;
+      el.hofList.innerHTML = "";
     } else {
       el.hofList.innerHTML = hof
         .map((entry) => {

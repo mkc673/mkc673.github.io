@@ -481,6 +481,31 @@ input[type="text"]:focus {
   color: var(--gold);
 }
 
+.playing-card.clickable-card {
+  cursor: pointer;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.playing-card.clickable-card:hover {
+  transform: translateY(-6px) scale(1.03);
+  border-color: var(--gold);
+  box-shadow: 0 20px 38px rgba(0, 0, 0, 0.55), 0 0 24px rgba(229, 185, 76, 0.55);
+}
+
+.playing-card.clickable-card:active {
+  transform: translateY(-2px) scale(1.01);
+}
+
+.playing-card.clickable-card.ready-to-flip {
+  border-color: var(--gold);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.45), 0 0 22px rgba(229, 185, 76, 0.5);
+}
+
+.slot-label.dealer-prompt {
+  color: var(--gold);
+  font-weight: 700;
+}
+
 @keyframes dealPop {
   0% {
     transform: scale(0.82) rotateY(70deg);
