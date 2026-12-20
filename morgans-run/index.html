@@ -83,6 +83,16 @@
         </div>
         <div id="players-list" class="players-list"></div>
 
+        <div class="hof-box" id="hof-box">
+          <div class="hof-header">
+            <h4>🏛️ The Same Hall of Fame</h4>
+            <span id="hof-count" class="pill pill-gold">0</span>
+          </div>
+          <div id="hof-list" class="hof-list">
+            <p class="muted-note">Nail a "Same" guess to enter immortality.</p>
+          </div>
+        </div>
+
         <div class="rules-box">
           <h4>Quick Rules</h4>
           <ul>
@@ -95,6 +105,10 @@
       </aside>
     </div>
   </div>
+
+  <!-- Same Hall of Fame Celebration Overlay -->
+  <canvas id="celebration-canvas" class="celebration-canvas"></canvas>
+  <div id="same-announcement" class="same-announcement hidden" aria-live="assertive"></div>
 
   <script src="config.js"></script>
   <script src="transport.js"></script>

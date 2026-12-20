@@ -24,6 +24,7 @@
   ];
 
   const REVEAL_DELAY_MS = 2800;
+  const SAME_REVEAL_DELAY_MS = 4800;
 
   function createFullDeck() {
     const deck = [];
@@ -99,6 +100,12 @@
   // Client-local UI tracking
   let myLocalGuess = null;
   let lastRenderedCardId = null;
+  let lastCelebratedEventId = null;
+  let sameBannerTimer = null;
+
+  function nameKey(name) {
+    return String(name || "").trim().toLowerCase();
+  }
 
   function createInitialState() {
     return {
@@ -109,8 +116,10 @@
       previousCard: null,
       cardHistory: [],
       cardsRemaining: 52,
-      players: {}, // { [id]: { id, name, alive, streak, spectating, hasGuessed, lastGuess, lastResult } }
-      revealInfo: null, // { correctAnswer, nextPhase, survivedCount, eliminatedCount, reason }
+      players: {}, // { [id]: { id, name, alive, streak, bestStreak, beatBestThisRun, spectating, hasGuessed, lastGuess, lastResult } }
+      bestStreaks: {}, // { [nameKey]: number } persisted across runs in room
+      sameHallOfFame: [], // [{ id, name, card, previousCard, roundNumber }]
+      revealInfo: null, // { correctAnswer, nextPhase, survivedCount, eliminatedCount, reason, sameInductees, sameEventId }
       winners: [],
       hostId: null,
     };
@@ -143,9 +152,14 @@
     hostBar: document.getElementById("host-bar"),
     playersList: document.getElementById("players-list"),
     playerCount: document.getElementById("player-count"),
+    hofBox: document.getElementById("hof-box"),
+    hofCount: document.getElementById("hof-count"),
+    hofList: document.getElementById("hof-list"),
     historyStrip: document.getElementById("history-strip"),
     gameoverPanel: document.getElementById("gameover-panel"),
     gameoverContent: document.getElementById("gameover-content"),
+    celebrationCanvas: document.getElementById("celebration-canvas"),
+    sameAnnouncement: document.getElementById("same-announcement"),
   };
 
   // --- Host Game Engine ---
@@ -174,13 +188,20 @@
       gameState.phase === "reveal";
 
     // Add newly connected peers
+    if (!gameState.bestStreaks) gameState.bestStreaks = {};
+    if (!gameState.sameHallOfFame) gameState.sameHallOfFame = [];
+
     for (const peer of peers) {
+      const key = nameKey(peer.name);
+      const knownBest = gameState.bestStreaks[key] || 0;
       if (!gameState.players[peer.id]) {
         gameState.players[peer.id] = {
           id: peer.id,
           name: peer.name,
           alive: !inProgress,
           streak: 0,
+          bestStreak: knownBest,
+          beatBestThisRun: false,
           spectating: inProgress,
           hasGuessed: false,
           lastGuess: null,
@@ -188,6 +209,10 @@
         };
       } else {
         gameState.players[peer.id].name = peer.name;
+        gameState.players[peer.id].bestStreak = Math.max(
+          gameState.players[peer.id].bestStreak || 0,
+          knownBest
+        );
         gameState.players[peer.id].disconnected = false;
       }
     }
@@ -218,13 +243,22 @@
     hostDeck = shuffle(createFullDeck());
     hostGuesses = {};
 
+    const preservedBest = { ...(gameState.bestStreaks || {}) };
+    const preservedHof = Array.isArray(gameState.sameHallOfFame)
+      ? gameState.sameHallOfFame.slice()
+      : [];
+
     const nextPlayers = {};
     for (const peer of peers) {
+      const key = nameKey(peer.name);
+      const knownBest = preservedBest[key] || 0;
       nextPlayers[peer.id] = {
         id: peer.id,
         name: peer.name,
         alive: true,
         streak: 0,
+        bestStreak: knownBest,
+        beatBestThisRun: false,
         spectating: false,
         hasGuessed: false,
         lastGuess: null,
@@ -241,6 +275,8 @@
       cardHistory: [],
       cardsRemaining: hostDeck.length,
       players: nextPlayers,
+      bestStreaks: preservedBest,
+      sameHallOfFame: preservedHof,
       revealInfo: null,
       winners: [],
       hostId: myId,
@@ -303,6 +339,10 @@
 
     let survivedCount = 0;
     let eliminatedCount = 0;
+    const sameInductees = [];
+
+    if (!gameState.bestStreaks) gameState.bestStreaks = {};
+    if (!gameState.sameHallOfFame) gameState.sameHallOfFame = [];
 
     for (const p of Object.values(gameState.players)) {
       if (!p.alive) {
@@ -320,6 +360,27 @@
         p.streak += 1;
         p.lastResult = "survived";
         survivedCount += 1;
+
+        const key = nameKey(p.name);
+        const prevBest = gameState.bestStreaks[key] || 0;
+        if (p.streak > prevBest) {
+          gameState.bestStreaks[key] = p.streak;
+          p.bestStreak = p.streak;
+          p.beatBestThisRun = true;
+        } else {
+          p.bestStreak = prevBest;
+        }
+
+        if (correctAnswer === "same") {
+          sameInductees.push(p.name);
+          gameState.sameHallOfFame.unshift({
+            id: `${gameState.roundNumber}_${gameState.turnNumber}_${p.id}`,
+            name: p.name,
+            card: drawnCard,
+            previousCard: prevCard,
+            roundNumber: gameState.roundNumber,
+          });
+        }
       } else {
         p.alive = false;
         p.lastResult = "eliminated";
@@ -343,6 +404,11 @@
       reason = "Deck exhausted — survivors beat all 52 cards!";
     }
 
+    const sameEventId =
+      sameInductees.length > 0
+        ? `same_${gameState.roundNumber}_${gameState.turnNumber}_${drawnCard.id}`
+        : null;
+
     gameState.phase = "reveal";
     gameState.revealInfo = {
       correctAnswer,
@@ -350,14 +416,17 @@
       survivedCount,
       eliminatedCount,
       reason,
+      sameInductees,
+      sameEventId,
     };
 
     broadcastState();
 
     clearTimeout(hostRevealTimer);
+    const delay = sameInductees.length > 0 ? SAME_REVEAL_DELAY_MS : REVEAL_DELAY_MS;
     hostRevealTimer = setTimeout(() => {
       advanceFromReveal();
-    }, REVEAL_DELAY_MS);
+    }, delay);
 
     return true;
   }
@@ -678,6 +747,8 @@
       const cur = gameState.currentCard;
       const prev = gameState.previousCard;
       const answerText = formatGuessLabel(info.correctAnswer);
+      const isSameJackpot = Array.isArray(info.sameInductees) && info.sameInductees.length > 0;
+      const jackpotClass = isSameJackpot ? `${flipClass} same-jackpot` : flipClass;
 
       bannerHtml = `
         <h2>${cur.rank}${cur.suit} — ${answerText}!</h2>
@@ -686,13 +757,13 @@
 
       stageHtml = prev
         ? `
-          <div class="card-slot dim">
-            ${renderCardFace(prev)}
+          <div class="card-slot ${isSameJackpot ? "" : "dim"}">
+            ${renderCardFace(prev, isSameJackpot ? "same-jackpot" : "")}
             <div class="slot-label">Previous</div>
           </div>
-          <div class="vs-arrow">→</div>
+          <div class="vs-arrow">${isSameJackpot ? "=" : "→"}</div>
           <div class="card-slot">
-            ${renderCardFace(cur, flipClass)}
+            ${renderCardFace(cur, jackpotClass)}
             <div class="slot-label">Drawn</div>
           </div>
         `
@@ -709,6 +780,11 @@
 
       if (isHost()) {
         hostHtml = `<button class="btn btn-ghost btn-sm" id="skip-reveal-btn">Continue Now →</button>`;
+      }
+
+      if (isSameJackpot && info.sameEventId && info.sameEventId !== lastCelebratedEventId) {
+        lastCelebratedEventId = info.sameEventId;
+        showSameCelebration(info.sameInductees, prev, cur);
       }
     } else if (gameState.phase === "gameover") {
       const cur = gameState.currentCard;
@@ -751,6 +827,10 @@
       btn.addEventListener("click", () => submitGuess(btn.dataset.guess));
     });
 
+    if (gameState.phase !== "reveal") {
+      hideSameCelebration();
+    }
+
     // --- Game Over Standings ---
     if (gameState.phase === "gameover") {
       el.gameoverPanel.classList.remove("hidden");
@@ -767,15 +847,21 @@
         .map((p, idx) => {
           const isWinner =
             gameState.winners && gameState.winners.includes(p.name) && p.streak > 0;
+          const best = Math.max(
+            p.bestStreak || 0,
+            (gameState.bestStreaks && gameState.bestStreaks[nameKey(p.name)]) || 0
+          );
           return `
             <div class="standing-row ${isWinner ? "winner-row" : ""}">
               <span class="standing-rank">#${idx + 1}</span>
-              <span class="standing-name">${escapeHtml(p.name)}${
-            p.id === myId ? " (you)" : ""
-          }</span>
+              <span class="standing-name">
+                ${escapeHtml(p.name)}${p.id === myId ? " (you)" : ""}
+                ${p.beatBestThisRun && p.streak > 0 ? `<span class="new-best-badge">NEW BEST</span>` : ""}
+              </span>
               <span class="standing-streak">${p.streak} ${
             p.streak === 1 ? "card" : "cards"
           }</span>
+              <span class="standing-best" title="Longest streak">Best ${best}</span>
             </div>
           `;
         })
@@ -801,6 +887,10 @@
       .map((p) => {
         const isMe = p.id === myId;
         const isP_Host = p.id === hostId;
+        const best = Math.max(
+          p.bestStreak || 0,
+          (gameState.bestStreaks && gameState.bestStreaks[nameKey(p.name)]) || 0
+        );
         let statusTag = "";
         let rowClass = "player-row";
 
@@ -828,13 +918,18 @@
         return `
           <div class="${rowClass}">
             <div class="player-info">
-              <span class="player-name">${escapeHtml(p.name)}${isMe ? " <em>(you)</em>" : ""}</span>
-              ${isP_Host ? `<span class="host-chip">HOST</span>` : ""}
+              <div class="player-name-col">
+                <div class="player-top-line">
+                  <span class="player-name">${escapeHtml(p.name)}${isMe ? " <em>(you)</em>" : ""}</span>
+                  ${isP_Host ? `<span class="host-chip">HOST</span>` : ""}
+                </div>
+                <span class="best-sub">Best streak: <strong>${best}</strong></span>
+              </div>
             </div>
             <div class="player-meta">
               ${
                 gameState.phase !== "lobby" && p.alive
-                  ? `<span class="streak-chip" title="Cards survived">🔥 ${p.streak}</span>`
+                  ? `<span class="streak-chip" title="Current streak">🔥 ${p.streak}</span>`
                   : ""
               }
               ${statusTag}
@@ -843,6 +938,31 @@
         `;
       })
       .join("");
+
+    // --- The Same Hall of Fame ---
+    const hof = Array.isArray(gameState.sameHallOfFame) ? gameState.sameHallOfFame : [];
+    el.hofCount.textContent = String(hof.length);
+    el.hofBox.classList.toggle("has-inductees", hof.length > 0);
+    if (hof.length === 0) {
+      el.hofList.innerHTML = `<p class="muted-note">Nail a "Same" guess to enter immortality.</p>`;
+    } else {
+      el.hofList.innerHTML = hof
+        .map((entry) => {
+          const prevCls = entry.previousCard && entry.previousCard.color === "red" ? "pair-red" : "";
+          const curCls = entry.card && entry.card.color === "red" ? "pair-red" : "";
+          const pairHtml =
+            entry.previousCard && entry.card
+              ? `<span class="${prevCls}">${entry.previousCard.rank}${entry.previousCard.suit}</span> = <span class="${curCls}">${entry.card.rank}${entry.card.suit}</span>`
+              : "SAME";
+          return `
+            <div class="hof-entry">
+              <span class="hof-name">🏆 ${escapeHtml(entry.name)}</span>
+              <span class="hof-pair">${pairHtml}</span>
+            </div>
+          `;
+        })
+        .join("");
+    }
 
     // --- Card History Strip ---
     if (gameState.cardHistory.length === 0) {
@@ -856,6 +976,165 @@
             }${c.suit}</span>`
         )
         .join("");
+    }
+  }
+
+  // --- Same Hall of Fame Celebration Graphics & Fanfare ---
+  let confettiAnimId = null;
+
+  function playSameFanfare() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 E5 G5 C6
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.09);
+        gain.gain.setValueAtTime(0.001, now + i * 0.09);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.09 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.09 + 0.55);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.09);
+        osc.stop(now + i * 0.09 + 0.6);
+      });
+    } catch (_) {
+      // Audio blocked or unsupported — fail silently
+    }
+  }
+
+  function fireConfettiBurst() {
+    const canvas = el.celebrationCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (confettiAnimId) cancelAnimationFrame(confettiAnimId);
+
+    const colors = ["#ffd86b", "#ffae2b", "#fff4c2", "#ff595e", "#38c172", "#4cc9f0", "#ffffff"];
+    const particles = [];
+
+    function spawnBurst(originX, originY, count, spreadRad, baseAngle, speedMin, speedMax) {
+      for (let i = 0; i < count; i++) {
+        const angle = baseAngle + (Math.random() - 0.5) * spreadRad;
+        const speed = speedMin + Math.random() * (speedMax - speedMin);
+        particles.push({
+          x: originX,
+          y: originY,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 5 + Math.random() * 7,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.25,
+          life: 1,
+          decay: 0.007 + Math.random() * 0.007,
+          shape: Math.random() < 0.35 ? "star" : "rect",
+        });
+      }
+    }
+
+    // Center golden starburst + dual side cannons
+    spawnBurst(width * 0.5, height * 0.45, 75, Math.PI * 2, 0, 4, 14);
+    spawnBurst(width * 0.1, height * 0.75, 45, 0.9, -Math.PI * 0.35, 8, 17);
+    spawnBurst(width * 0.9, height * 0.75, 45, 0.9, -Math.PI * 0.65, 8, 17);
+
+    function drawStar(c, r) {
+      c.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+      c.closePath();
+      c.fill();
+    }
+
+    function tick() {
+      ctx.clearRect(0, 0, width, height);
+      let alive = 0;
+      for (const p of particles) {
+        if (p.life <= 0) continue;
+        alive++;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.24; // gravity
+        p.vx *= 0.985;
+        p.rot += p.vrot;
+        p.life -= p.decay;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.color;
+        if (p.shape === "star") {
+          drawStar(ctx, p.size * 0.75);
+        } else {
+          ctx.fillRect(-p.size / 2, -p.size * 0.35, p.size, p.size * 0.7);
+        }
+        ctx.restore();
+      }
+      if (alive > 0) {
+        confettiAnimId = requestAnimationFrame(tick);
+      } else {
+        ctx.clearRect(0, 0, width, height);
+        confettiAnimId = null;
+      }
+    }
+
+    confettiAnimId = requestAnimationFrame(tick);
+  }
+
+  function showSameCelebration(inductees, prevCard, curCard) {
+    if (!el.sameAnnouncement) return;
+    clearTimeout(sameBannerTimer);
+
+    const names = inductees.map(escapeHtml).join(" & ");
+    const verb = inductees.length === 1 ? "HAS ENTERED" : "HAVE ENTERED";
+    const prevCls = prevCard && prevCard.color === "red" ? "pair-red" : "";
+    const curCls = curCard && curCard.color === "red" ? "pair-red" : "";
+    const pairHtml =
+      prevCard && curCard
+        ? `<span class="${prevCls}">${prevCard.rank}${prevCard.suit}</span><span class="eq-sign">=</span><span class="${curCls}">${curCard.rank}${curCard.suit}</span>`
+        : "SAME!";
+
+    el.sameAnnouncement.innerHTML = `
+      <div class="same-banner-card">
+        <div class="same-banner-inner">
+          <div class="same-eyebrow">★ LEGENDARY CALL ★</div>
+          <h2 class="same-title">THE SAME HALL OF FAME</h2>
+          <div class="same-pair-badge">${pairHtml}</div>
+          <div class="same-inductees">🏆 ${names}</div>
+          <p class="same-sub">${verb} THE SAME HALL OF FAME!</p>
+        </div>
+      </div>
+    `;
+
+    el.sameAnnouncement.classList.remove("hidden");
+    fireConfettiBurst();
+    playSameFanfare();
+
+    sameBannerTimer = setTimeout(() => {
+      hideSameCelebration();
+    }, 4300);
+  }
+
+  function hideSameCelebration() {
+    clearTimeout(sameBannerTimer);
+    if (el.sameAnnouncement) {
+      el.sameAnnouncement.classList.add("hidden");
     }
   }
 
